@@ -4,6 +4,14 @@
 # Just type "make" to compile the                       #
 #  - CTF Game (game.so / game.dll)                      #
 #                                                       #
+# Cross-compilation:                                    #
+#  - make CROSS_COMPILE=x86_64-w64-mingw32-            #
+#  - make CROSS_COMPILE=i686-w64-mingw32-              #
+#                                                       #
+# Output naming:                                        #
+#  - make GAME_NAME=gamex86_64.so                       #
+#  - make GAME_NAME=gamex86.dll                         #
+#                                                       #
 # Dependencies:                                         #
 # - None, but you need a Quake II to play.              #
 #   While in theory every one should work              #
@@ -17,6 +25,18 @@
 # - Windows                                             #
 # ----------------------------------------------------- #
 
+# Cross-compilation prefix (e.g., x86_64-w64-mingw32-)
+CROSS_COMPILE ?=
+
+# CC with cross-compilation prefix
+ifneq ($(CROSS_COMPILE),)
+CC := $(CROSS_COMPILE)gcc
+else
+CC ?= gcc
+endif
+
+# ----------
+
 # Detect the OS
 ifdef SystemRoot
 YQ2_OSTYPE ?= Windows
@@ -29,8 +49,23 @@ ifneq (,$(findstring MINGW,$(YQ2_OSTYPE)))
 YQ2_OSTYPE := Windows
 endif
 
+# Detect cross-compilation from toolchain prefix
+ifneq ($(CROSS_COMPILE),)
+ifneq ($(findstring mingw32,$(CROSS_COMPILE)),)
+YQ2_OSTYPE := Windows
+endif
+endif
+
 # Detect the architecture
 ifeq ($(YQ2_OSTYPE), Windows)
+# Cross-compilation: detect from toolchain prefix
+ifneq ($(CROSS_COMPILE),)
+ifneq ($(findstring x86_64-w64-mingw32,$(CROSS_COMPILE)),)
+YQ2_ARCH ?= x86_64
+else ifneq ($(findstring i686-w64-mingw32,$(CROSS_COMPILE)),)
+YQ2_ARCH ?= i386
+endif
+else
 ifdef MINGW_CHOST
 ifeq ($(MINGW_CHOST), x86_64-w64-mingw32)
 YQ2_ARCH ?= x86_64
@@ -46,6 +81,7 @@ else
 YQ2_ARCH ?= $(PROCESSOR_ARCHITECTURE)
 endif
 endif # windows but MINGW_CHOST not defined
+endif # CROSS_COMPILE
 else
 ifneq ($(YQ2_OSTYPE), Darwin)
 # Normalize some abiguous YQ2_ARCH strings
@@ -53,11 +89,6 @@ YQ2_ARCH ?= $(shell uname -m | sed -e 's/i.86/i386/' -e 's/amd64/x86_64/' -e 's/
 else
 YQ2_ARCH ?= $(shell uname -m)
 endif
-endif
-
-# On Windows / MinGW $(CC) is undefined by default.
-ifeq ($(YQ2_OSTYPE),Windows)
-CC ?= gcc
 endif
 
 # Detect the compiler
@@ -165,6 +196,21 @@ endif
 
 # ----------
 
+# Output name for the game library
+# Default: game.so (Linux), game.dll (Windows), game.dylib (macOS)
+# Override: make GAME_NAME=gamex86_64.so
+ifeq ($(GAME_NAME),)
+ifeq ($(YQ2_OSTYPE), Windows)
+GAME_NAME := game.dll
+else ifeq ($(YQ2_OSTYPE), Darwin)
+GAME_NAME := game.dylib
+else
+GAME_NAME := game.so
+endif
+endif
+
+# ----------
+
 # Builds everything
 all: ctf
 
@@ -196,21 +242,21 @@ clean:
 # The ctf game
 ifeq ($(YQ2_OSTYPE), Windows)
 ctf:
-	@echo "===> Building game.dll"
+	@echo "===> Building $(GAME_NAME)"
 	$(Q)mkdir -p release
-	$(MAKE) release/game.dll
+	$(MAKE) release/$(GAME_NAME)
 else ifeq ($(YQ2_OSTYPE), Darwin)
 ctf:
-	@echo "===> Building game.dylib"
+	@echo "===> Building $(GAME_NAME)"
 	${Q}mkdir -p release
-	$(MAKE) release/game.dylib
+	$(MAKE) release/$(GAME_NAME)
 else
 ctf:
-	@echo "===> Building game.so"
+	@echo "===> Building $(GAME_NAME)"
 	$(Q)mkdir -p release
-	$(MAKE) release/game.so
+	$(MAKE) release/$(GAME_NAME)
 
-release/game.so : CFLAGS += -fPIC
+release/$(GAME_NAME) : CFLAGS += -fPIC
 endif
 
 build/%.o: %.c
@@ -266,15 +312,15 @@ CTF_DEPS= $(CTF_OBJS:.o=.d)
 # ----------
 
 ifeq ($(YQ2_OSTYPE), Windows)
-release/game.dll : $(CTF_OBJS)
+release/$(GAME_NAME) : $(CTF_OBJS)
 	@echo "===> LD $@"
 	$(Q)$(CC) -o $@ $(CTF_OBJS) $(LDFLAGS)
 else ifeq ($(YQ2_OSTYPE), Darwin)
-release/game.dylib : $(CTF_OBJS)
+release/$(GAME_NAME) : $(CTF_OBJS)
 	@echo "===> LD $@"
 	${Q}$(CC) -o $@ $(CTF_OBJS) $(LDFLAGS)
 else
-release/game.so : $(CTF_OBJS)
+release/$(GAME_NAME) : $(CTF_OBJS)
 	@echo "===> LD $@"
 	$(Q)$(CC) -o $@ $(CTF_OBJS) $(LDFLAGS)
 endif
